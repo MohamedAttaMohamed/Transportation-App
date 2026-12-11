@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Metro / train: rounded carriage, split window band, two lamps, rails -->
+  <rect x="5" y="2.75" width="14" height="14.5" rx="4" />
+  <path d="M5.4 9.25h13.2" />
+  <path d="M12 3v6.25" />
+  <circle cx="9" cy="13.25" r="1" />
+  <circle cx="15" cy="13.25" r="1" />
+  <path d="M9.25 17.25 7 21.25" />
+  <path d="M14.75 17.25 17 21.25" />
+  <path d="M6.75 20h10.5" />
+</svg>
