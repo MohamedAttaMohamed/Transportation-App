@@ -33,6 +33,93 @@
     managingIcon: 'flag',
     railVisible: localStorage.getItem('harkhuf_rail_visible') !== '0',
     railGeoJson: null,
+    lang: localStorage.getItem('harkhuf_lang') || 'ar',
+    theme: localStorage.getItem('harkhuf_theme') || 'light',
+    activeTab: 'map',
+    hubFilter: 'all',
+  };
+
+  const I18N = {
+    ar: {
+      brand: 'مشوارك<span class="brand-dot">.</span>',
+      cityPill: 'القاهرة الكبرى · أوفلاين',
+      tabMap: 'الخريطة',
+      tabMetro: 'المترو',
+      tabHubs: 'المحاور',
+      searchPlaceholder: 'رايح فين؟ أو الصق رابط خرائط جوجل',
+      remaining: 'متبقي',
+      arrival: 'الوصول',
+      stop: 'إيقاف',
+      enable: 'تفعيل',
+      modeWalk: 'مشي',
+      modeDrive: 'قيادة',
+      start: 'ابدأ الرحلة',
+      savedTitle: 'الأماكن المحفوظة',
+      savedSub: 'اضغط مطولاً على الخريطة لتثبيت موقع أو التوجه إليه',
+      setHome: '⌂ حفظ البيت هنا',
+      setWork: '◈ حفظ العمل هنا',
+      saveSpot: '+ حفظ موقع',
+      dropCrumb: '● علامة طريق',
+      metroEyebrow: 'مترو القاهرة · تخطيط المحطات',
+      metroTitle: 'اعرف طريقك بالمترو',
+      metroDesc: 'اختار محطة البداية والوجهة لعرض الخطوط والمحطات والتبديلات.',
+      fromStation: 'من محطة',
+      toStation: 'إلى محطة',
+      hubsEyebrow: 'المواقف والمحاور · القاهرة والجيزة',
+      hubsTitle: 'محاور المواصلات والتقاطعات',
+      hubsDesc: 'أهم محطات الميكروباص والمترو ونقاط الالتقاء مع إرشادات الركوب.',
+      filterAll: 'الكل',
+      filterHubs: 'مواقف رئيسية',
+      filterJunctions: 'تقاطعات',
+      saveOrCrumb: 'حفظ / علامة',
+      goTo: 'انطلق إلى هنا',
+      cancel: 'إلغاء',
+      saveLocation: 'حفظ الموقع',
+      save: 'حفظ',
+      delete: 'حذف',
+      update: 'تحديث',
+      close: 'إغلاق',
+    },
+    en: {
+      brand: 'Meshwark<span class="brand-dot">.</span>',
+      cityPill: 'Greater Cairo · Offline',
+      tabMap: 'Map',
+      tabMetro: 'Metro',
+      tabHubs: 'Hubs',
+      searchPlaceholder: 'Where to? / Paste Google Maps link',
+      remaining: 'remaining',
+      arrival: 'arrival',
+      stop: 'Stop',
+      enable: 'Enable',
+      modeWalk: 'Walk',
+      modeDrive: 'Drive',
+      start: 'Start',
+      savedTitle: 'Saved & Breadcrumbs',
+      savedSub: 'Long-tap anywhere on map to pin or go',
+      setHome: '⌂ Set Home Here',
+      setWork: '◈ Set Work/Uni Here',
+      saveSpot: '+ Save Spot',
+      dropCrumb: '● Drop Breadcrumb',
+      metroEyebrow: 'Cairo Metro · Station Planner',
+      metroTitle: 'Plan Your Metro Trip',
+      metroDesc: 'Select origin and destination stations to view lines, stops, and transfers.',
+      fromStation: 'From station',
+      toStation: 'To station',
+      hubsEyebrow: 'Transit Hubs · Cairo & Giza',
+      hubsTitle: 'Transit Hubs & Junctions',
+      hubsDesc: 'Key microbus, Metro, and LRT pickup hubs with practical boarding hints.',
+      filterAll: 'All',
+      filterHubs: 'Main Hubs',
+      filterJunctions: 'Junctions',
+      saveOrCrumb: 'Save / Breadcrumb',
+      goTo: 'Go To',
+      cancel: 'Cancel',
+      saveLocation: 'Save Location',
+      save: 'Save',
+      delete: 'Delete',
+      update: 'Update',
+      close: 'Close',
+    },
   };
 
   // ---------------- System Bars (Lock Dark) ----------------
@@ -319,6 +406,9 @@
         if (state.map && state.map.getSource('rail-tracks')) {
           state.map.getSource('rail-tracks').setData(railGeoJson);
         }
+      }
+      if (typeof window.__renderHubsList === 'function') {
+        window.__renderHubsList();
       }
     } catch (e) {
       console.warn('[Data] POI/Intel load error:', e);
@@ -1507,6 +1597,251 @@
       document.getElementById('manage-modal').classList.add('hidden');
       if (item) selectTarget({ name: item.name, lat: item.lat, lon: item.lon, cat: 'saved' });
     };
+
+    // ---------------- Meshwark UI: Tabs, Language, Theme, Metro Planner & Hubs ----------------
+    const switchTab = (tab) => {
+      state.activeTab = tab;
+      document.querySelectorAll('.nav-tab').forEach((btn) => {
+        const isTarget = btn.dataset.tab === tab;
+        btn.classList.toggle('active', isTarget);
+        btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+      });
+      ['map', 'metro', 'hubs'].forEach((name) => {
+        const pane = document.getElementById(`view-${name}`);
+        if (pane) pane.classList.toggle('hidden', name !== tab);
+      });
+      if (tab === 'map' && state.map) {
+        setTimeout(() => state.map.resize(), 40);
+      }
+      if (tab === 'hubs') renderHubsList();
+    };
+
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      btn.onclick = () => switchTab(btn.dataset.tab);
+    });
+
+    const applyTheme = (theme) => {
+      state.theme = theme;
+      localStorage.setItem('harkhuf_theme', theme);
+      document.body.classList.toggle('theme-dark', theme === 'dark');
+      const btn = document.getElementById('btn-theme');
+      if (btn) btn.textContent = theme === 'dark' ? '🌙' : '☀️';
+    };
+
+    const applyLang = (lang) => {
+      state.lang = lang;
+      localStorage.setItem('harkhuf_lang', lang);
+      const isAr = lang === 'ar';
+      document.documentElement.lang = lang;
+      document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+      const dict = I18N[lang] || I18N.ar;
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const key = el.dataset.i18n;
+        if (dict[key] !== undefined) {
+          if (key === 'brand') el.innerHTML = dict[key];
+          else el.textContent = dict[key];
+        }
+      });
+      const searchInput = document.getElementById('search-input');
+      if (searchInput && dict.searchPlaceholder) searchInput.placeholder = dict.searchPlaceholder;
+      const langBtn = document.getElementById('btn-lang');
+      if (langBtn) langBtn.textContent = isAr ? 'EN' : 'عربي';
+      populateMetroSelects();
+      renderMetroResult();
+      renderHubsList();
+    };
+
+    const btnTheme = document.getElementById('btn-theme');
+    if (btnTheme) btnTheme.onclick = () => applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+
+    const btnLang = document.getElementById('btn-lang');
+    if (btnLang) btnLang.onclick = () => applyLang(state.lang === 'ar' ? 'en' : 'ar');
+
+    function populateMetroSelects() {
+      const metro = window.MeshwarkMetro;
+      const originSel = document.getElementById('metro-origin');
+      const destSel = document.getElementById('metro-dest');
+      if (!metro || !originSel || !destSel) return;
+      const prevOrigin = originSel.value || 'sadat';
+      const prevDest = destSel.value || 'cairo-university';
+      const isAr = state.lang === 'ar';
+      const optionsHtml = metro.metroStations
+        .map((st) => {
+          const lineNames = st.lineIds.map((lid) => (isAr ? metro.metroLinesById.get(lid)?.ar : metro.metroLinesById.get(lid)?.en)).join(' / ');
+          const label = isAr ? st.ar : st.en;
+          return `<option value="${st.id}">${label} · ${lineNames}</option>`;
+        })
+        .join('');
+      originSel.innerHTML = optionsHtml;
+      destSel.innerHTML = optionsHtml;
+      originSel.value = prevOrigin;
+      destSel.value = prevDest;
+    }
+
+    function renderMetroResult() {
+      const metro = window.MeshwarkMetro;
+      const originSel = document.getElementById('metro-origin');
+      const destSel = document.getElementById('metro-dest');
+      const out = document.getElementById('metro-result');
+      if (!metro || !originSel || !destSel || !out) return;
+      const originId = originSel.value;
+      const destId = destSel.value;
+      const isAr = state.lang === 'ar';
+
+      if (originId === destId) {
+        out.innerHTML = `<p class="hub-hint">${isAr ? 'اختار محطتين مختلفتين لعرض مسار الرحلة.' : 'Select two different stations to view the route.'}</p>`;
+        return;
+      }
+
+      const route = metro.findMetroRoute(originId, destId);
+      if (!route) {
+        out.innerHTML = `<p class="hub-hint">${isAr ? 'تعذر إيجاد مسار بين المحطتين.' : 'No route found between selected stations.'}</p>`;
+        return;
+      }
+
+      const pillsHtml = route.legs
+        .map((leg) => {
+          const line = metro.metroLinesById.get(leg.lineId);
+          return line ? `<span class="metro-line-pill" style="background:${line.color}">${isAr ? line.ar : line.en}</span>` : '';
+        })
+        .join('');
+
+      const legsHtml = route.legs
+        .map((leg, idx) => {
+          const line = metro.metroLinesById.get(leg.lineId);
+          const first = metro.metroStationsById.get(leg.stationIds[0]);
+          const last = metro.metroStationsById.get(leg.stationIds[leg.stationIds.length - 1]);
+          if (!line || !first || !last) return '';
+          const firstName = isAr ? first.ar : first.en;
+          const lastName = isAr ? last.ar : last.en;
+          const lineLabel = isAr ? line.ar : line.en;
+          const prevLine = idx > 0 ? metro.metroLinesById.get(route.legs[idx - 1].lineId) : null;
+          const transferHtml =
+            idx > 0 && prevLine
+              ? `<p class="metro-transfer-note">${
+                  isAr
+                    ? `بدّل من ${prevLine.ar} إلى ${line.ar} في محطة ${firstName}`
+                    : `Transfer from ${prevLine.en} to ${line.en} at ${firstName}`
+                }</p>`
+              : '';
+          const stopsItems = leg.stationIds
+            .map((sid, sidx) => {
+              const st = metro.metroStationsById.get(sid);
+              return st ? `<li><span class="metro-station-index">${sidx + 1}</span><span>${isAr ? st.ar : st.en}</span></li>` : '';
+            })
+            .join('');
+
+          return `
+            <section class="metro-leg" style="border-inline-start-color:${line.color}">
+              <div class="metro-leg-heading">
+                <strong>${lineLabel}</strong>
+                <span>${isAr ? `اتجاه ${lastName}` : `Toward ${lastName}`}</span>
+              </div>
+              <p class="metro-leg-endpoints">${firstName} → ${lastName}</p>
+              ${transferHtml}
+              <details class="metro-stops-details">
+                <summary>${isAr ? `عرض المحطات (${leg.stationIds.length})` : `Show stations (${leg.stationIds.length})`}</summary>
+                <ol class="metro-stations">${stopsItems}</ol>
+              </details>
+            </section>
+          `;
+        })
+        .join('');
+
+      const originSt = metro.metroStationsById.get(originId);
+      const originLabel = originSt ? (isAr ? originSt.ar : originSt.en) : '';
+
+      out.innerHTML = `
+        <div class="metro-summary">
+          <div class="metro-stat"><strong>${route.stopCount + 1}</strong><span>${isAr ? 'محطة' : 'stations'}</span></div>
+          <div class="metro-stat"><strong>${route.transferCount}</strong><span>${isAr ? (route.transferCount === 1 ? 'تبديل' : 'تبديلات') : 'transfers'}</span></div>
+          <div class="metro-line-list">${pillsHtml}</div>
+        </div>
+        <div class="metro-legs">${legsHtml}</div>
+        <button id="btn-metro-goto-origin" class="metro-map-btn" type="button">
+          ${isAr ? `انطلق إلى محطة ${originLabel} على الخريطة` : `Navigate to ${originLabel} on Map`}
+        </button>
+      `;
+
+      const gotoBtn = document.getElementById('btn-metro-goto-origin');
+      if (gotoBtn && originSt) {
+        gotoBtn.onclick = () => {
+          const qEn = originSt.en.toLowerCase().replace(/\s*\(.*?\)/g, '').trim();
+          const qAr = originSt.ar.trim();
+          const match = state.pois.find((p) => {
+            const n = (p.n || '').toLowerCase();
+            const a = (p.a || '');
+            return n.includes(qEn) || a.includes(qAr);
+          });
+          switchTab('map');
+          if (match) {
+            selectTarget({ name: isAr ? originSt.ar : originSt.en, lat: match.la, lon: match.lo, cat: 'metro' });
+          } else {
+            document.getElementById('search-input').value = isAr ? originSt.ar : originSt.en;
+            document.getElementById('search-input').focus();
+          }
+        };
+      }
+    }
+
+    const originSel = document.getElementById('metro-origin');
+    const destSel = document.getElementById('metro-dest');
+    const swapBtn = document.getElementById('btn-metro-swap');
+    if (originSel) originSel.onchange = renderMetroResult;
+    if (destSel) destSel.onchange = renderMetroResult;
+    if (swapBtn && originSel && destSel) {
+      swapBtn.onclick = () => {
+        const tmp = originSel.value;
+        originSel.value = destSel.value;
+        destSel.value = tmp;
+        renderMetroResult();
+      };
+    }
+
+    function renderHubsList() {
+      const container = document.getElementById('hubs-list');
+      if (!container) return;
+      const hubs = (state.intel && state.intel.hubs) || [];
+      const isAr = state.lang === 'ar';
+      const filtered = state.hubFilter === 'all' ? hubs : hubs.filter((h) => h.kind === state.hubFilter);
+      if (!filtered.length) {
+        container.innerHTML = `<p class="hub-hint">${isAr ? 'لا توجد محاور مطابقة.' : 'No matching transit hubs.'}</p>`;
+        return;
+      }
+      container.innerHTML = '';
+      for (const h of filtered) {
+        const card = document.createElement('article');
+        card.className = 'hub-card';
+        const kindLabel = h.kind === 'hub' ? (isAr ? 'موقف رئيسي' : 'Main Hub') : isAr ? 'تقاطع' : 'Junction';
+        card.innerHTML = `
+          <div>
+            <div class="hub-card-top">
+              <h3>${h.name}</h3>
+              <span class="hub-kind">${kindLabel}</span>
+            </div>
+            <p class="hub-hint">${h.hint || ''}</p>
+          </div>
+          <button class="hub-go-btn" type="button">${isAr ? 'توجيه على الخريطة ←' : 'Go on Map →'}</button>
+        `;
+        card.querySelector('.hub-go-btn').onclick = () => {
+          switchTab('map');
+          selectTarget({ name: h.name, lat: h.lat, lon: h.lon, cat: h.kind || 'hub' });
+        };
+        container.appendChild(card);
+      }
+    }
+    window.__renderHubsList = renderHubsList;
+
+    document.querySelectorAll('#hub-filters .filter-pill').forEach((pill) => {
+      pill.onclick = () => {
+        state.hubFilter = pill.dataset.kind || 'all';
+        document.querySelectorAll('#hub-filters .filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
+        renderHubsList();
+      };
+    });
+
+    applyTheme(state.theme);
+    applyLang(state.lang);
   }
 
   boot();
