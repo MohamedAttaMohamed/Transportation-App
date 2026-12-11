@@ -1,0 +1,28 @@
+Egy Metro Guide — offline experimental curated Greater Cairo destination catalog
+
+This bundle contains only explicitly approved entries in the versioned reviewed
+ledger. It is not a comprehensive directory. Schema 3 keeps compact source
+references in SQLite place_sources and database_metadata. The separately
+checksummed evidence.json.gz contains the full reviewed ledger, source properties,
+alias provenance and review decisions. Source presence or a
+confidence score alone does not establish a verified destination.
+
+© OpenStreetMap contributors. Egypt source distributed by Geofabrik, 2026-10-02.
+https://www.openstreetmap.org/copyright
+https://download.geofabrik.de/africa/egypt-261002.osm.pbf
+
+Overture Maps Foundation Places, release 2026-09-23.1; individual data providers are identified in the source metadata. See the per-record place_sources table for preserved upstream source metadata and licenses.
+https://docs.overturemaps.org/attribution/
+https://docs.overturemaps.org/guides/places/
+
+Reviewed Wikidata entity facts, labels and aliases: Wikidata contributors, CC0 1.0.
+https://www.wikidata.org/wiki/Wikidata:Licensing
+
+The combined derived database is offered under Open Database License 1.0. Contents are also subject to their applicable source licenses, including CDLA Permissive 2.0, Apache 2.0 and CC0 1.0. Bundled texts: ODbL-1.0.txt, DbCL-1.0.txt, CDLA-Permissive-2.0.txt, Apache-2.0.txt, Foursquare-NOTICE.txt, CC0-1.0.txt. See MODIFICATIONS.txt for filtering/combination changes.
+
+Official district, institution, facility and branch pages are cited as evidence
+for individually reviewed factual identities and names. Their full web pages,
+photographs and copyrighted descriptions are not redistributed. Review records
+identify the actual licensed source of each published point or geometry.
+
+Export from the app data-information screen produces the complete machine-readable SQLite database, compressed evidence ledger, manifest and these notices. Data updates ship with app releases; runtime search makes no external geocoding requests. OSM-derived combinations carry ODbL share-alike obligations; app code is separate.

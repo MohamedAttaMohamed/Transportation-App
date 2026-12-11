@@ -840,10 +840,12 @@
     for (const p of state.pois) {
       const en = (p.n || '').toLowerCase();
       const ar = (p.a || '').toLowerCase();
-      if (en.includes(q) || ar.includes(q)) {
+      const al = (p.al || '').toLowerCase();
+      if (en.includes(q) || ar.includes(q) || al.includes(q)) {
         let score = p.r || 40;
         if (en.startsWith(q) || ar.startsWith(q)) score += 60;
-        if (p.c === 'university') score += 25;
+        else if (al.includes(q)) score += 15;
+        if (p.c === 'university' || p.c === 'college') score += 25;
         const distKm = haversineKm(origin.lat, origin.lon, p.la, p.lo);
         score -= Math.min(30, distKm * 0.25);
         matches.push({ poi: p, score, distKm });
