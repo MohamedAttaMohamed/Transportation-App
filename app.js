@@ -31,95 +31,8 @@
     managingItem: null,
     selectedIcon: 'flag',
     managingIcon: 'flag',
-    railVisible: localStorage.getItem('harkhuf_rail_visible') !== '0',
-    railGeoJson: null,
-    lang: localStorage.getItem('harkhuf_lang') || 'ar',
-    theme: localStorage.getItem('harkhuf_theme') || 'light',
-    activeTab: 'map',
-    hubFilter: 'all',
-  };
-
-  const I18N = {
-    ar: {
-      brand: 'مشوارك<span class="brand-dot">.</span>',
-      cityPill: 'القاهرة الكبرى · أوفلاين',
-      tabMap: 'الخريطة',
-      tabMetro: 'المترو',
-      tabHubs: 'المحاور',
-      searchPlaceholder: 'رايح فين؟ أو الصق رابط خرائط جوجل',
-      remaining: 'متبقي',
-      arrival: 'الوصول',
-      stop: 'إيقاف',
-      enable: 'تفعيل',
-      modeWalk: 'مشي',
-      modeDrive: 'قيادة',
-      start: 'ابدأ الرحلة',
-      savedTitle: 'الأماكن المحفوظة',
-      savedSub: 'اضغط مطولاً على الخريطة لتثبيت موقع أو التوجه إليه',
-      setHome: '⌂ حفظ البيت هنا',
-      setWork: '◈ حفظ العمل هنا',
-      saveSpot: '+ حفظ موقع',
-      dropCrumb: '● علامة طريق',
-      metroEyebrow: 'مترو القاهرة · تخطيط المحطات',
-      metroTitle: 'اعرف طريقك بالمترو',
-      metroDesc: 'اختار محطة البداية والوجهة لعرض الخطوط والمحطات والتبديلات.',
-      fromStation: 'من محطة',
-      toStation: 'إلى محطة',
-      hubsEyebrow: 'المواقف والمحاور · القاهرة والجيزة',
-      hubsTitle: 'محاور المواصلات والتقاطعات',
-      hubsDesc: 'أهم محطات الميكروباص والمترو ونقاط الالتقاء مع إرشادات الركوب.',
-      filterAll: 'الكل',
-      filterHubs: 'مواقف رئيسية',
-      filterJunctions: 'تقاطعات',
-      saveOrCrumb: 'حفظ / علامة',
-      goTo: 'انطلق إلى هنا',
-      cancel: 'إلغاء',
-      saveLocation: 'حفظ الموقع',
-      save: 'حفظ',
-      delete: 'حذف',
-      update: 'تحديث',
-      close: 'إغلاق',
-    },
-    en: {
-      brand: 'Meshwark<span class="brand-dot">.</span>',
-      cityPill: 'Greater Cairo · Offline',
-      tabMap: 'Map',
-      tabMetro: 'Metro',
-      tabHubs: 'Hubs',
-      searchPlaceholder: 'Where to? / Paste Google Maps link',
-      remaining: 'remaining',
-      arrival: 'arrival',
-      stop: 'Stop',
-      enable: 'Enable',
-      modeWalk: 'Walk',
-      modeDrive: 'Drive',
-      start: 'Start',
-      savedTitle: 'Saved & Breadcrumbs',
-      savedSub: 'Long-tap anywhere on map to pin or go',
-      setHome: '⌂ Set Home Here',
-      setWork: '◈ Set Work/Uni Here',
-      saveSpot: '+ Save Spot',
-      dropCrumb: '● Drop Breadcrumb',
-      metroEyebrow: 'Cairo Metro · Station Planner',
-      metroTitle: 'Plan Your Metro Trip',
-      metroDesc: 'Select origin and destination stations to view lines, stops, and transfers.',
-      fromStation: 'From station',
-      toStation: 'To station',
-      hubsEyebrow: 'Transit Hubs · Cairo & Giza',
-      hubsTitle: 'Transit Hubs & Junctions',
-      hubsDesc: 'Key microbus, Metro, and LRT pickup hubs with practical boarding hints.',
-      filterAll: 'All',
-      filterHubs: 'Main Hubs',
-      filterJunctions: 'Junctions',
-      saveOrCrumb: 'Save / Breadcrumb',
-      goTo: 'Go To',
-      cancel: 'Cancel',
-      saveLocation: 'Save Location',
-      save: 'Save',
-      delete: 'Delete',
-      update: 'Update',
-      close: 'Close',
-    },
+    layers: { lines: true, stations: true, military: true, pois: true },
+    lastGpsAlertKey: null,
   };
 
   // ---------------- System Bars (Lock Dark) ----------------
@@ -381,10 +294,10 @@
   // ---------------- Data Loaders ----------------
   async function loadOfflineData() {
     try {
-      const [poiList, intel, railGeoJson] = await Promise.all([
+      const [poiList, intel, railRaw] = await Promise.all([
         loadJson('data/egypt_poi.json'),
         loadJson('data/harkhuf_intel.json'),
-        window.HarkhufRail ? window.HarkhufRail.loadRailGeoJson().catch(() => null) : Promise.resolve(null),
+        loadJson('data/rail_tracks.json').catch(() => null),
       ]);
       state.pois = Array.isArray(poiList) ? poiList : [];
       if (intel && typeof intel === 'object') {
@@ -401,14 +314,10 @@
         }));
         state.pois = [...intelPois, ...state.pois];
       }
-      if (railGeoJson) {
-        state.railGeoJson = railGeoJson;
-        if (state.map && state.map.getSource('rail-tracks')) {
-          state.map.getSource('rail-tracks').setData(railGeoJson);
-        }
-      }
-      if (typeof window.__renderHubsList === 'function') {
-        window.__renderHubsList();
+      if (railRaw && window.HarkhufRail && window.MisrTransit) {
+        state.railGeoJson = window.HarkhufRail.buildGeoJson(railRaw);
+        window.MisrTransit.registerBrtAndTracks(railRaw);
+        refreshTransitOverlays();
       }
     } catch (e) {
       console.warn('[Data] POI/Intel load error:', e);
@@ -468,48 +377,6 @@
           'text-anchor': 'top',
         },
         paint: { 'text-color': '#e6dcc3', 'text-halo-color': '#0b0d12', 'text-halo-width': 1.6 },
-      });
-    }
-
-    const railVis = state.railVisible ? 'visible' : 'none';
-    if (!map.getSource('rail-tracks')) {
-      map.addSource('rail-tracks', {
-        type: 'geojson',
-        data: state.railGeoJson || { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'rail-tracks-casing',
-        type: 'line',
-        source: 'rail-tracks',
-        layout: { 'line-cap': 'round', 'line-join': 'round', visibility: railVis },
-        paint: {
-          'line-color': '#0b0d12',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 13, 6.5],
-          'line-opacity': 0.85,
-        },
-      });
-      map.addLayer({
-        id: 'rail-tracks-stroke',
-        type: 'line',
-        source: 'rail-tracks',
-        layout: { 'line-cap': 'round', 'line-join': 'round', visibility: railVis },
-        paint: {
-          'line-color': ['coalesce', ['get', 'color'], '#3b82f6'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.8, 13, 3.6],
-          'line-opacity': 0.9,
-        },
-      });
-
-      let railToastTimer = null;
-      map.on('click', 'rail-tracks-stroke', (e) => {
-        const feat = e.features && e.features[0];
-        const name = feat && feat.properties && feat.properties.name;
-        const toast = document.getElementById('rail-toast');
-        if (!name || !toast) return;
-        toast.textContent = name;
-        toast.classList.remove('hidden');
-        clearTimeout(railToastTimer);
-        railToastTimer = setTimeout(() => toast.classList.add('hidden'), 2600);
       });
     }
 
@@ -583,8 +450,180 @@
       });
     }
 
+    refreshTransitOverlays();
     refreshPersonalPins();
     refreshUserMarker();
+  }
+
+  function refreshTransitOverlays() {
+    const map = state.map;
+    if (!map || !map.isStyleLoaded()) return;
+    const lang = window.MisrUX ? window.MisrUX.getLang() : 'en';
+
+    if (window.HarkhufRail && !map.getSource('military-zones')) {
+      map.addSource('military-zones', { type: 'geojson', data: window.HarkhufRail.buildMilitaryGeoJson() });
+      map.addLayer({
+        id: 'military-zones-fill',
+        type: 'fill',
+        source: 'military-zones',
+        paint: { 'fill-color': '#ef4444', 'fill-opacity': 0.14 },
+      }, 'route-casing');
+      map.addLayer({
+        id: 'military-zones-border',
+        type: 'line',
+        source: 'military-zones',
+        paint: { 'line-color': '#ef4444', 'line-width': 1.5, 'line-dasharray': [3, 2] },
+      }, 'route-casing');
+    }
+
+    if (!map.getSource('rail-tracks')) {
+      map.addSource('rail-tracks', {
+        type: 'geojson',
+        data: state.railGeoJson || { type: 'FeatureCollection', features: [] },
+      });
+      map.addLayer({
+        id: 'rail-tracks-line',
+        type: 'line',
+        source: 'rail-tracks',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], '#3b82f6'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.8, 14, 3.5],
+          'line-opacity': 0.78,
+        },
+      }, 'route-casing');
+    } else if (state.railGeoJson) {
+      map.getSource('rail-tracks').setData(state.railGeoJson);
+    }
+
+    if (window.HarkhufRail && !map.getSource('railway-lines')) {
+      const rw = window.HarkhufRail.buildRailwayGeoJson();
+      map.addSource('railway-lines', { type: 'geojson', data: rw.lines });
+      map.addLayer({
+        id: 'railway-lines-stroke',
+        type: 'line',
+        source: 'railway-lines',
+        paint: { 'line-color': '#eab308', 'line-width': 2, 'line-dasharray': [4, 3], 'line-opacity': 0.7 },
+      }, 'route-casing');
+      map.addSource('railway-stations', { type: 'geojson', data: rw.stations });
+      map.addLayer({
+        id: 'railway-stations-dot',
+        type: 'circle',
+        source: 'railway-stations',
+        paint: { 'circle-radius': 5, 'circle-color': '#eab308', 'circle-stroke-color': '#0b0d12', 'circle-stroke-width': 1.5 },
+      });
+      map.addLayer({
+        id: 'railway-stations-label',
+        type: 'symbol',
+        source: 'railway-stations',
+        minzoom: 7,
+        layout: {
+          'text-font': ['Noto Sans Regular'],
+          'text-field': ['get', lang === 'ar' ? 'ar' : 'en'],
+          'text-size': 11,
+          'text-offset': [0, 1.1],
+          'text-anchor': 'top',
+        },
+        paint: { 'text-color': '#fde047', 'text-halo-color': '#0b0d12', 'text-halo-width': 1.5 },
+      });
+    } else if (map.getLayer('railway-stations-label')) {
+      map.setLayoutProperty('railway-stations-label', 'text-field', ['get', lang === 'ar' ? 'ar' : 'en']);
+    }
+
+    if (window.MisrTransit) {
+      const stGeo = window.MisrTransit.buildStationsGeoJson(lang);
+      if (!map.getSource('transit-stations')) {
+        map.addSource('transit-stations', { type: 'geojson', data: stGeo });
+        map.addLayer({
+          id: 'transit-stations-dot',
+          type: 'circle',
+          source: 'transit-stations',
+          minzoom: 11,
+          paint: {
+            'circle-radius': ['case', ['==', ['get', 'interchange'], true], 6.5, 4],
+            'circle-color': ['coalesce', ['get', 'color'], '#3b82f6'],
+            'circle-stroke-color': ['case', ['==', ['get', 'interchange'], true], '#ffffff', '#0b0d12'],
+            'circle-stroke-width': ['case', ['==', ['get', 'interchange'], true], 2.2, 1.2],
+          },
+        });
+        map.addLayer({
+          id: 'transit-stations-label',
+          type: 'symbol',
+          source: 'transit-stations',
+          minzoom: 12.5,
+          layout: {
+            'text-font': ['Noto Sans Regular'],
+            'text-field': ['get', 'label'],
+            'text-size': 10.5,
+            'text-offset': [0, 1.0],
+            'text-anchor': 'top',
+          },
+          paint: { 'text-color': '#f8fafc', 'text-halo-color': '#0b0d12', 'text-halo-width': 1.4 },
+        });
+        map.on('click', 'transit-stations-dot', (e) => {
+          const feat = e.features && e.features[0];
+          if (!feat || !feat.properties) return;
+          const p = feat.properties;
+          const curLang = window.MisrUX ? window.MisrUX.getLang() : 'en';
+          const title = curLang === 'ar' ? (p.ar || p.en) : (p.en || p.ar);
+          const linesLabel = curLang === 'ar' ? (p.linesAr || '') : (p.linesEn || '');
+          const inter = p.interchange && window.MisrUX ? ` • ${window.MisrUX.t('interchange')}` : '';
+          openInspectModal(title, `${linesLabel}${inter}`, feat.geometry.coordinates[1], feat.geometry.coordinates[0], true);
+        });
+        map.on('click', 'railway-stations-dot', (e) => {
+          const feat = e.features && e.features[0];
+          if (!feat || !feat.properties) return;
+          const p = feat.properties;
+          const curLang = window.MisrUX ? window.MisrUX.getLang() : 'en';
+          const title = curLang === 'ar' ? (p.ar || p.en) : (p.en || p.ar);
+          const sub = curLang === 'ar' ? 'سكك حديد مصر' : 'Egyptian Railways (Sekka)';
+          openInspectModal(title, sub, feat.geometry.coordinates[1], feat.geometry.coordinates[0], true);
+        });
+        map.on('click', 'military-zones-fill', (e) => {
+          const feat = e.features && e.features[0];
+          if (!feat || !feat.properties) return;
+          const p = feat.properties;
+          const curLang = window.MisrUX ? window.MisrUX.getLang() : 'en';
+          const title = curLang === 'ar' ? (p.ar || p.en) : (p.en || p.ar);
+          const notice = window.MisrUX ? window.MisrUX.t('militaryNotice') : 'Restricted area';
+          openInspectModal(title, notice, e.lngLat.lat, e.lngLat.lng, false);
+        });
+      } else {
+        map.getSource('transit-stations').setData(stGeo);
+      }
+    }
+    applyLayerVisibility();
+  }
+
+  function applyLayerVisibility() {
+    const map = state.map;
+    if (!map || !map.isStyleLoaded()) return;
+    const setVis = (layerId, visible) => {
+      if (map.getLayer(layerId)) {
+        map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none');
+      }
+    };
+    setVis('rail-tracks-line', state.layers.lines);
+    setVis('railway-lines-stroke', state.layers.lines);
+    setVis('transit-stations-dot', state.layers.stations);
+    setVis('transit-stations-label', state.layers.stations);
+    setVis('railway-stations-dot', state.layers.stations);
+    setVis('railway-stations-label', state.layers.stations);
+    setVis('military-zones-fill', state.layers.military);
+    setVis('military-zones-border', state.layers.military);
+    if (!state.tracking.active) {
+      setVis('places-dots', state.layers.pois);
+      setVis('places-labels', state.layers.pois);
+    }
+  }
+
+  function openInspectModal(title, subtitle, lat, lon, allowNav = true) {
+    state.pendingLongTapCoords = allowNav ? { lat, lon, name: title } : null;
+    document.getElementById('longtap-title').textContent = title;
+    document.getElementById('longtap-coords').textContent = subtitle || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    document.getElementById('btn-longtap-save').classList.toggle('hidden', !allowNav);
+    document.getElementById('btn-longtap-go').classList.toggle('hidden', !allowNav);
+    document.getElementById('longtap-modal').classList.remove('hidden');
   }
 
   function refreshPersonalPins() {
@@ -835,12 +874,24 @@
         const progressLabel = document.getElementById('track-progress-label');
         if (prog.arrived) {
           progressLabel.textContent = 'Arrived';
+          if (window.MisrUX) {
+            window.MisrUX.speak('You have arrived at your destination', 'لقد وصلت إلى وجهتك');
+            window.MisrUX.vibrate([80, 60, 120]);
+          }
         } else if (prog.offRoute) {
           progressLabel.textContent = 'Route update…';
+          if (window.MisrUX) {
+            window.MisrUX.speak('Off route, recalculating', 'خارج المسار، جاري إعادة الحساب');
+            window.MisrUX.vibrate([60, 40, 60]);
+          }
           computeAndRenderRoute(true);
         } else if (!state.currentRouteIsRoad) {
           progressLabel.textContent = 'Direct bearing only — no road route';
         } else {
+          if (prog.activeSafeZone && window.MisrUX) {
+            window.MisrUX.speak(`Entering safe pickup zone ${prog.activeSafeZone.name}`, `أنت تقترب من نقطة ركوب آمنة ${prog.activeSafeZone.name}`);
+            window.MisrUX.vibrate([40]);
+          }
           progressLabel.textContent =
             prog.trend === 'ready'
               ? 'Ready'
@@ -880,14 +931,23 @@
       }
       if (!granted) {
         state.watchStarted = false;
-        showGpsAlert('Permission Required', 'Allow location access so Harkhuf can lock onto your position.');
+        state.lastGpsAlertKey = 'perm';
+        showGpsAlert(
+          window.MisrUX ? window.MisrUX.t('permRequiredTitle') : 'Permission Required',
+          window.MisrUX ? window.MisrUX.t('permRequiredDesc') : 'Allow location access so MisrNav can lock onto your position.'
+        );
         return;
       }
       if (!status.gpsEnabled && !status.networkEnabled) {
         state.watchStarted = false;
-        showGpsAlert('GPS is Turned Off', 'Turn on Location / GPS in your phone Quick Settings.');
+        state.lastGpsAlertKey = 'disabled';
+        showGpsAlert(
+          window.MisrUX ? window.MisrUX.t('gpsDisabledTitle') : 'GPS is Turned Off',
+          window.MisrUX ? window.MisrUX.t('gpsDisabledDesc') : 'Turn on Location / GPS in your phone Quick Settings.'
+        );
         return;
       }
+      state.lastGpsAlertKey = null;
       hideGpsAlert();
       window.onLocationUpdate = (loc) => onGpsFix(loc);
       if (!state.watchStarted) {
@@ -914,7 +974,13 @@
     } else if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => onGpsFix(pos.coords),
-        () => showGpsAlert('Location Blocked', 'Allow location access for live compass tracking.'),
+        () => {
+          state.lastGpsAlertKey = 'blocked';
+          showGpsAlert(
+            window.MisrUX ? window.MisrUX.t('locBlockedTitle') : 'Location Blocked',
+            window.MisrUX ? window.MisrUX.t('locBlockedDesc') : 'Allow location access for live compass tracking.'
+          );
+        },
         { enableHighAccuracy: true, timeout: 8000 }
       );
       navigator.geolocation.watchPosition((pos) => onGpsFix(pos.coords), null, { enableHighAccuracy: true, maximumAge: 3000 });
@@ -930,12 +996,10 @@
     for (const p of state.pois) {
       const en = (p.n || '').toLowerCase();
       const ar = (p.a || '').toLowerCase();
-      const al = (p.al || '').toLowerCase();
-      if (en.includes(q) || ar.includes(q) || al.includes(q)) {
+      if (en.includes(q) || ar.includes(q)) {
         let score = p.r || 40;
         if (en.startsWith(q) || ar.startsWith(q)) score += 60;
-        else if (al.includes(q)) score += 15;
-        if (p.c === 'university' || p.c === 'college') score += 25;
+        if (p.c === 'university') score += 25;
         const distKm = haversineKm(origin.lat, origin.lon, p.la, p.lo);
         score -= Math.min(30, distKm * 0.25);
         matches.push({ poi: p, score, distKm });
@@ -985,6 +1049,42 @@
         features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color, dashed } }],
       });
     };
+
+    if (['transit', 'microbus', 'rail'].includes(state.activeMode) && window.MisrTransit) {
+      const lang = window.MisrUX ? window.MisrUX.getLang() : 'en';
+      let plan = null;
+      if (state.activeMode === 'transit') {
+        plan = window.MisrTransit.planTransit(origin, target, lang);
+      } else if (state.activeMode === 'rail') {
+        plan = window.MisrTransit.planRailway(origin, target, lang);
+      } else if (state.activeMode === 'microbus') {
+        await ensureRouterLoaded();
+        plan = window.MisrTransit.planMicrobus(origin, target, state.intel.hubs, state.router, lang);
+      }
+
+      if (plan) {
+        state.currentRouteDistanceM = plan.distanceKm * 1000;
+        state.currentRouteDurationMin = plan.durationMin;
+        state.currentRouteIsRoad = true;
+        const lineColor = state.activeMode === 'rail' ? '#eab308' : state.activeMode === 'microbus' ? '#34d399' : '#3b82f6';
+        const egpLabel = window.MisrUX ? window.MisrUX.t('egp') : 'EGP';
+        const fareStr = plan.fareEgp ? ` • ~${plan.fareEgp} ${egpLabel}` : '';
+        metaEl.textContent = `${plan.distanceKm.toFixed(1)} km • ~${plan.durationMin} min${fareStr}`;
+        setRouteLine(plan.path, lineColor, false, []);
+        stepsEl.innerHTML = plan.steps
+          .map((s) => `<div class="step-card">${lang === 'ar' ? s.ar : s.en}<small>~${s.min} min</small></div>`)
+          .join('');
+        const milHit = window.HarkhufRail && window.HarkhufRail.routeCrossesRestricted(plan.path);
+        if (milHit) {
+          stepsEl.innerHTML = `<div class="step-card warn">${lang === 'ar' ? milHit.ar : milHit.en}<small>${window.MisrUX ? window.MisrUX.t('militaryWarn') : 'Restricted zone nearby'}</small></div>` + stepsEl.innerHTML;
+        }
+        if (!silentRefresh && state.map && plan.path.length >= 2) {
+          const bounds = plan.path.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(plan.path[0], plan.path[0]));
+          state.map.fitBounds(bounds, { padding: { top: 120, bottom: 260, left: 40, right: 40 }, duration: 600 });
+        }
+        return;
+      }
+    }
 
     if (!state.router.ready) {
       metaEl.textContent = `${directKm.toFixed(1)} km direct • Loading offline road graph…`;
@@ -1094,6 +1194,10 @@
     document.getElementById('telemetry-pill').classList.add('hidden');
     if (state.userLoc && state.map) {
       state.map.easeTo({ center: [state.userLoc.lon, state.userLoc.lat], zoom: 15, duration: 500 });
+    }
+    if (window.MisrUX) {
+      window.MisrUX.vibrate([50]);
+      window.MisrUX.speak(`Starting ${state.activeMode} navigation to ${state.activeTarget.name}`, `بدء الملاحة إلى ${state.activeTarget.name}`, true);
     }
   }
 
@@ -1365,6 +1469,9 @@
         searchInput.blur();
       }
     });
+    resultsEl.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+    });
     document.addEventListener('pointerdown', (event) => {
       if (!document.getElementById('search-box').contains(event.target) && !resultsEl.contains(event.target)) {
         resultsEl.classList.add('hidden');
@@ -1451,7 +1558,61 @@
 
     document.getElementById('btn-gps-retry').onclick = () => checkGpsHealth(true);
 
-    // Route Mode Tabs (Walk / Drive) + Start / Stop
+    document.getElementById('btn-recenter').onclick = () => {
+      state.followGps = true;
+      if (state.userLoc && state.map) {
+        state.map.easeTo({ center: [state.userLoc.lon, state.userLoc.lat], zoom: Math.max(state.map.getZoom(), 15), duration: 450 });
+      } else {
+        checkGpsHealth(true);
+        if (state.map) state.map.easeTo({ center: CAIRO_DEFAULT, zoom: 12, duration: 450 });
+      }
+    };
+
+    const layersPopover = document.getElementById('layers-popover');
+    document.getElementById('btn-layers').onclick = (e) => {
+      e.stopPropagation();
+      layersPopover.classList.toggle('hidden');
+    };
+    document.getElementById('chk-layer-lines').onchange = (e) => {
+      state.layers.lines = e.target.checked;
+      applyLayerVisibility();
+    };
+    document.getElementById('chk-layer-stations').onchange = (e) => {
+      state.layers.stations = e.target.checked;
+      applyLayerVisibility();
+    };
+    document.getElementById('chk-layer-military').onchange = (e) => {
+      state.layers.military = e.target.checked;
+      applyLayerVisibility();
+    };
+    document.getElementById('chk-layer-pois').onchange = (e) => {
+      state.layers.pois = e.target.checked;
+      applyLayerVisibility();
+    };
+
+    document.getElementById('btn-toggle-lang').onclick = () => {
+      if (!window.MisrUX) return;
+      window.MisrUX.toggleLanguage();
+      refreshTransitOverlays();
+      if (state.lastGpsAlertKey === 'blocked') {
+        showGpsAlert(window.MisrUX.t('locBlockedTitle'), window.MisrUX.t('locBlockedDesc'));
+      } else if (state.lastGpsAlertKey === 'perm') {
+        showGpsAlert(window.MisrUX.t('permRequiredTitle'), window.MisrUX.t('permRequiredDesc'));
+      } else if (state.lastGpsAlertKey === 'disabled') {
+        showGpsAlert(window.MisrUX.t('gpsDisabledTitle'), window.MisrUX.t('gpsDisabledDesc'));
+      }
+      if (state.activeTarget) computeAndRenderRoute(true);
+    };
+    document.getElementById('btn-toggle-voice').onclick = () => {
+      if (window.MisrUX) window.MisrUX.toggleVoice();
+    };
+    document.getElementById('btn-toggle-contrast').onclick = () => {
+      if (window.MisrUX) window.MisrUX.toggleContrast();
+    };
+
+    if (window.MisrUX) window.MisrUX.init();
+
+    // Route Mode Tabs (Walk / Drive / Transit / Microbus / Rail) + Start / Stop
     document.querySelectorAll('.mode-tab').forEach((tab) => {
       tab.onclick = () => {
         document.querySelectorAll('.mode-tab').forEach((t) => t.classList.remove('active'));
@@ -1477,33 +1638,6 @@
       const c = state.map.getCenter();
       return { lat: c.lat, lon: c.lng };
     };
-
-    const syncRailOverlayUI = () => {
-      const btn = document.getElementById('btn-rail');
-      const legend = document.getElementById('rail-legend');
-      if (btn) {
-        btn.classList.toggle('active', state.railVisible);
-        btn.setAttribute('aria-pressed', state.railVisible ? 'true' : 'false');
-      }
-      if (legend) {
-        legend.classList.toggle('hidden', !state.railVisible);
-      }
-      const vis = state.railVisible ? 'visible' : 'none';
-      if (state.map && state.map.isStyleLoaded()) {
-        if (state.map.getLayer('rail-tracks-casing')) state.map.setLayoutProperty('rail-tracks-casing', 'visibility', vis);
-        if (state.map.getLayer('rail-tracks-stroke')) state.map.setLayoutProperty('rail-tracks-stroke', 'visibility', vis);
-      }
-    };
-    syncRailOverlayUI();
-
-    const btnRail = document.getElementById('btn-rail');
-    if (btnRail) {
-      btnRail.onclick = () => {
-        state.railVisible = !state.railVisible;
-        localStorage.setItem('harkhuf_rail_visible', state.railVisible ? '1' : '0');
-        syncRailOverlayUI();
-      };
-    }
 
     // Smart Bottom-Right ★ Button: if standing inside a saved zone, open its Manage Menu; else open Saved Sheet
     document.getElementById('btn-menu').onclick = () => {
@@ -1539,12 +1673,44 @@
     };
     document.getElementById('btn-save-fav').onclick = () => openSaveModal(getCurrentCoords());
 
+    document.getElementById('btn-export-places').onclick = () => {
+      const data = PersonalStore.exportData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `misrnav_places_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    };
+
+    const importInput = document.getElementById('import-places-input');
+    document.getElementById('btn-import-places').onclick = () => importInput.click();
+    importInput.onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (PersonalStore.importData(parsed)) {
+          renderSavedSheet();
+          refreshPersonalPins();
+          if (window.MisrUX) window.MisrUX.speak(window.MisrUX.t('importSuccess'), window.MisrUX.t('importSuccess'), true);
+        }
+      } catch (_) {
+        alert(window.MisrUX ? window.MisrUX.t('importFail') : 'Invalid backup JSON file');
+      } finally {
+        importInput.value = '';
+      }
+    };
+
     // Long-tap modal actions
     document.getElementById('btn-longtap-cancel').onclick = () => document.getElementById('longtap-modal').classList.add('hidden');
     document.getElementById('btn-longtap-go').onclick = () => {
       const c = state.pendingLongTapCoords;
       document.getElementById('longtap-modal').classList.add('hidden');
-      if (c) selectTarget({ name: `${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}`, lat: c.lat, lon: c.lon, cat: 'pin' });
+      if (c) selectTarget({ name: c.name || `${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}`, lat: c.lat, lon: c.lon, cat: 'pin' });
     };
     document.getElementById('btn-longtap-save').onclick = () => {
       const c = state.pendingLongTapCoords;
@@ -1597,251 +1763,6 @@
       document.getElementById('manage-modal').classList.add('hidden');
       if (item) selectTarget({ name: item.name, lat: item.lat, lon: item.lon, cat: 'saved' });
     };
-
-    // ---------------- Meshwark UI: Tabs, Language, Theme, Metro Planner & Hubs ----------------
-    const switchTab = (tab) => {
-      state.activeTab = tab;
-      document.querySelectorAll('.nav-tab').forEach((btn) => {
-        const isTarget = btn.dataset.tab === tab;
-        btn.classList.toggle('active', isTarget);
-        btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
-      });
-      ['map', 'metro', 'hubs'].forEach((name) => {
-        const pane = document.getElementById(`view-${name}`);
-        if (pane) pane.classList.toggle('hidden', name !== tab);
-      });
-      if (tab === 'map' && state.map) {
-        setTimeout(() => state.map.resize(), 40);
-      }
-      if (tab === 'hubs') renderHubsList();
-    };
-
-    document.querySelectorAll('.nav-tab').forEach((btn) => {
-      btn.onclick = () => switchTab(btn.dataset.tab);
-    });
-
-    const applyTheme = (theme) => {
-      state.theme = theme;
-      localStorage.setItem('harkhuf_theme', theme);
-      document.body.classList.toggle('theme-dark', theme === 'dark');
-      const btn = document.getElementById('btn-theme');
-      if (btn) btn.textContent = theme === 'dark' ? '🌙' : '☀️';
-    };
-
-    const applyLang = (lang) => {
-      state.lang = lang;
-      localStorage.setItem('harkhuf_lang', lang);
-      const isAr = lang === 'ar';
-      document.documentElement.lang = lang;
-      document.documentElement.dir = isAr ? 'rtl' : 'ltr';
-      const dict = I18N[lang] || I18N.ar;
-      document.querySelectorAll('[data-i18n]').forEach((el) => {
-        const key = el.dataset.i18n;
-        if (dict[key] !== undefined) {
-          if (key === 'brand') el.innerHTML = dict[key];
-          else el.textContent = dict[key];
-        }
-      });
-      const searchInput = document.getElementById('search-input');
-      if (searchInput && dict.searchPlaceholder) searchInput.placeholder = dict.searchPlaceholder;
-      const langBtn = document.getElementById('btn-lang');
-      if (langBtn) langBtn.textContent = isAr ? 'EN' : 'عربي';
-      populateMetroSelects();
-      renderMetroResult();
-      renderHubsList();
-    };
-
-    const btnTheme = document.getElementById('btn-theme');
-    if (btnTheme) btnTheme.onclick = () => applyTheme(state.theme === 'dark' ? 'light' : 'dark');
-
-    const btnLang = document.getElementById('btn-lang');
-    if (btnLang) btnLang.onclick = () => applyLang(state.lang === 'ar' ? 'en' : 'ar');
-
-    function populateMetroSelects() {
-      const metro = window.MeshwarkMetro;
-      const originSel = document.getElementById('metro-origin');
-      const destSel = document.getElementById('metro-dest');
-      if (!metro || !originSel || !destSel) return;
-      const prevOrigin = originSel.value || 'sadat';
-      const prevDest = destSel.value || 'cairo-university';
-      const isAr = state.lang === 'ar';
-      const optionsHtml = metro.metroStations
-        .map((st) => {
-          const lineNames = st.lineIds.map((lid) => (isAr ? metro.metroLinesById.get(lid)?.ar : metro.metroLinesById.get(lid)?.en)).join(' / ');
-          const label = isAr ? st.ar : st.en;
-          return `<option value="${st.id}">${label} · ${lineNames}</option>`;
-        })
-        .join('');
-      originSel.innerHTML = optionsHtml;
-      destSel.innerHTML = optionsHtml;
-      originSel.value = prevOrigin;
-      destSel.value = prevDest;
-    }
-
-    function renderMetroResult() {
-      const metro = window.MeshwarkMetro;
-      const originSel = document.getElementById('metro-origin');
-      const destSel = document.getElementById('metro-dest');
-      const out = document.getElementById('metro-result');
-      if (!metro || !originSel || !destSel || !out) return;
-      const originId = originSel.value;
-      const destId = destSel.value;
-      const isAr = state.lang === 'ar';
-
-      if (originId === destId) {
-        out.innerHTML = `<p class="hub-hint">${isAr ? 'اختار محطتين مختلفتين لعرض مسار الرحلة.' : 'Select two different stations to view the route.'}</p>`;
-        return;
-      }
-
-      const route = metro.findMetroRoute(originId, destId);
-      if (!route) {
-        out.innerHTML = `<p class="hub-hint">${isAr ? 'تعذر إيجاد مسار بين المحطتين.' : 'No route found between selected stations.'}</p>`;
-        return;
-      }
-
-      const pillsHtml = route.legs
-        .map((leg) => {
-          const line = metro.metroLinesById.get(leg.lineId);
-          return line ? `<span class="metro-line-pill" style="background:${line.color}">${isAr ? line.ar : line.en}</span>` : '';
-        })
-        .join('');
-
-      const legsHtml = route.legs
-        .map((leg, idx) => {
-          const line = metro.metroLinesById.get(leg.lineId);
-          const first = metro.metroStationsById.get(leg.stationIds[0]);
-          const last = metro.metroStationsById.get(leg.stationIds[leg.stationIds.length - 1]);
-          if (!line || !first || !last) return '';
-          const firstName = isAr ? first.ar : first.en;
-          const lastName = isAr ? last.ar : last.en;
-          const lineLabel = isAr ? line.ar : line.en;
-          const prevLine = idx > 0 ? metro.metroLinesById.get(route.legs[idx - 1].lineId) : null;
-          const transferHtml =
-            idx > 0 && prevLine
-              ? `<p class="metro-transfer-note">${
-                  isAr
-                    ? `بدّل من ${prevLine.ar} إلى ${line.ar} في محطة ${firstName}`
-                    : `Transfer from ${prevLine.en} to ${line.en} at ${firstName}`
-                }</p>`
-              : '';
-          const stopsItems = leg.stationIds
-            .map((sid, sidx) => {
-              const st = metro.metroStationsById.get(sid);
-              return st ? `<li><span class="metro-station-index">${sidx + 1}</span><span>${isAr ? st.ar : st.en}</span></li>` : '';
-            })
-            .join('');
-
-          return `
-            <section class="metro-leg" style="border-inline-start-color:${line.color}">
-              <div class="metro-leg-heading">
-                <strong>${lineLabel}</strong>
-                <span>${isAr ? `اتجاه ${lastName}` : `Toward ${lastName}`}</span>
-              </div>
-              <p class="metro-leg-endpoints">${firstName} → ${lastName}</p>
-              ${transferHtml}
-              <details class="metro-stops-details">
-                <summary>${isAr ? `عرض المحطات (${leg.stationIds.length})` : `Show stations (${leg.stationIds.length})`}</summary>
-                <ol class="metro-stations">${stopsItems}</ol>
-              </details>
-            </section>
-          `;
-        })
-        .join('');
-
-      const originSt = metro.metroStationsById.get(originId);
-      const originLabel = originSt ? (isAr ? originSt.ar : originSt.en) : '';
-
-      out.innerHTML = `
-        <div class="metro-summary">
-          <div class="metro-stat"><strong>${route.stopCount + 1}</strong><span>${isAr ? 'محطة' : 'stations'}</span></div>
-          <div class="metro-stat"><strong>${route.transferCount}</strong><span>${isAr ? (route.transferCount === 1 ? 'تبديل' : 'تبديلات') : 'transfers'}</span></div>
-          <div class="metro-line-list">${pillsHtml}</div>
-        </div>
-        <div class="metro-legs">${legsHtml}</div>
-        <button id="btn-metro-goto-origin" class="metro-map-btn" type="button">
-          ${isAr ? `انطلق إلى محطة ${originLabel} على الخريطة` : `Navigate to ${originLabel} on Map`}
-        </button>
-      `;
-
-      const gotoBtn = document.getElementById('btn-metro-goto-origin');
-      if (gotoBtn && originSt) {
-        gotoBtn.onclick = () => {
-          const qEn = originSt.en.toLowerCase().replace(/\s*\(.*?\)/g, '').trim();
-          const qAr = originSt.ar.trim();
-          const match = state.pois.find((p) => {
-            const n = (p.n || '').toLowerCase();
-            const a = (p.a || '');
-            return n.includes(qEn) || a.includes(qAr);
-          });
-          switchTab('map');
-          if (match) {
-            selectTarget({ name: isAr ? originSt.ar : originSt.en, lat: match.la, lon: match.lo, cat: 'metro' });
-          } else {
-            document.getElementById('search-input').value = isAr ? originSt.ar : originSt.en;
-            document.getElementById('search-input').focus();
-          }
-        };
-      }
-    }
-
-    const originSel = document.getElementById('metro-origin');
-    const destSel = document.getElementById('metro-dest');
-    const swapBtn = document.getElementById('btn-metro-swap');
-    if (originSel) originSel.onchange = renderMetroResult;
-    if (destSel) destSel.onchange = renderMetroResult;
-    if (swapBtn && originSel && destSel) {
-      swapBtn.onclick = () => {
-        const tmp = originSel.value;
-        originSel.value = destSel.value;
-        destSel.value = tmp;
-        renderMetroResult();
-      };
-    }
-
-    function renderHubsList() {
-      const container = document.getElementById('hubs-list');
-      if (!container) return;
-      const hubs = (state.intel && state.intel.hubs) || [];
-      const isAr = state.lang === 'ar';
-      const filtered = state.hubFilter === 'all' ? hubs : hubs.filter((h) => h.kind === state.hubFilter);
-      if (!filtered.length) {
-        container.innerHTML = `<p class="hub-hint">${isAr ? 'لا توجد محاور مطابقة.' : 'No matching transit hubs.'}</p>`;
-        return;
-      }
-      container.innerHTML = '';
-      for (const h of filtered) {
-        const card = document.createElement('article');
-        card.className = 'hub-card';
-        const kindLabel = h.kind === 'hub' ? (isAr ? 'موقف رئيسي' : 'Main Hub') : isAr ? 'تقاطع' : 'Junction';
-        card.innerHTML = `
-          <div>
-            <div class="hub-card-top">
-              <h3>${h.name}</h3>
-              <span class="hub-kind">${kindLabel}</span>
-            </div>
-            <p class="hub-hint">${h.hint || ''}</p>
-          </div>
-          <button class="hub-go-btn" type="button">${isAr ? 'توجيه على الخريطة ←' : 'Go on Map →'}</button>
-        `;
-        card.querySelector('.hub-go-btn').onclick = () => {
-          switchTab('map');
-          selectTarget({ name: h.name, lat: h.lat, lon: h.lon, cat: h.kind || 'hub' });
-        };
-        container.appendChild(card);
-      }
-    }
-    window.__renderHubsList = renderHubsList;
-
-    document.querySelectorAll('#hub-filters .filter-pill').forEach((pill) => {
-      pill.onclick = () => {
-        state.hubFilter = pill.dataset.kind || 'all';
-        document.querySelectorAll('#hub-filters .filter-pill').forEach((p) => p.classList.toggle('active', p === pill));
-        renderHubsList();
-      };
-    });
-
-    applyTheme(state.theme);
-    applyLang(state.lang);
   }
 
   boot();
